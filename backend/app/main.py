@@ -30,6 +30,10 @@ from .services.export_service import ExportService
 from .services.utils import generate_file_id, safe_filename, format_transcript
 from .db.connection import get_db, init_db
 from .db.repository import LectureRepository, JobRepository
+from .rag.segmenter import DynamicDiscourseSegmenter
+from .rag.graph_builder import TemporalGraphIndexer
+from .rag.retriever import HybridTHRetriever
+from .rag.generator import PedagogicalAssetGenerator
 
 # Initialize database
 init_db()
@@ -55,6 +59,28 @@ pipeline = ProcessingPipeline()
 
 # Create export service
 export_service = ExportService()
+
+# TH-LectureRAG services are lazy and remain optional when ML dependencies are unavailable.
+_rag_segmenter = DynamicDiscourseSegmenter()
+_rag_asset_generator = PedagogicalAssetGenerator()
+_rag_retrievers: dict[str, HybridTHRetriever] = {}
+_rag_graphs: dict[str, TemporalGraphIndexer] = {}
+
+
+def _build_th_retriever(lecture_id: str, segments: list[dict]) -> HybridTHRetriever:
+    """Build or reuse the temporal-hierarchical index for a lecture."""
+    if lecture_id in _rag_retrievers:
+        return _rag_retrievers[lecture_id]
+
+    chunks = _rag_segmenter.segment(segments, lecture_id=lecture_id)
+    graph = TemporalGraphIndexer(lecture_id)
+    if chunks:
+        graph.build(chunks)
+    retriever = HybridTHRetriever(graph_indexer=graph if chunks else None)
+    retriever.index(chunks)
+    _rag_graphs[lecture_id] = graph
+    _rag_retrievers[lecture_id] = retriever
+    return retriever
 
 # ==================== CACHE SYSTEM ====================
 # Simple in-memory cache for processed results to avoid model reloading
@@ -326,11 +352,13 @@ async def generate_questions(request: QuestionGenerationRequest):
         raise HTTPException(status_code=404, detail="Transcript file not found")
     
     try:
-        questions = pipeline.question_generator.generate_questions(
-            str(transcript_path),
-            num_questions=request.num_questions
-        )
-        
+        transcript = transcript_path.read_text(encoding="utf-8", errors="replace")
+        sentences = [part.strip() for part in re.split(r"(?<=[.!?])\s+", transcript) if len(part.strip()) > 20]
+        contexts = [{"text": sentence, "start_time": i * 10.0, "end_time": (i + 1) * 10.0,
+                     "speaker_id": "Unknown"} for i, sentence in enumerate(sentences[:request.num_questions])]
+        mcqs = _rag_asset_generator.generate_mcqs(contexts, num_questions=request.num_questions)
+        questions = [mcq.model_dump() for mcq in mcqs]
+
         return QuestionResponse(
             status="success",
             questions=questions,
@@ -597,6 +625,7 @@ async def chat_with_transcript(
         raise HTTPException(status_code=422, detail="Question cannot be empty")
 
     text = ""
+    segments: list[dict] = []
     if file_path:
         candidate = Path(file_path)
         if candidate.is_file():
@@ -604,28 +633,34 @@ async def chat_with_transcript(
             if audio_suffix in config.allowed_audio_extensions:
                 cached = get_cached_result(str(candidate), "auto")
                 text = cached.get("transcript", "") if cached else ""
+                segments = cached.get("segments", []) if cached else []
 
     if not text:
         raise HTTPException(status_code=404, detail="Transcript not available; process the lecture first")
 
-    sentences = [part.strip() for part in re.split(r"(?<=[.!?])\s+", text) if len(part.strip()) > 20]
-    if not sentences:
-        sentences = [text.strip()]
+    if not segments:
+        sentences = [part.strip() for part in re.split(r"(?<=[.!?])\s+", text) if len(part.strip()) > 20]
+        if not sentences:
+            sentences = [text.strip()]
+        segments = [{"start": i * 10.0, "end": (i + 1) * 10.0,
+                     "speaker": "Unknown", "text": sentence}
+                    for i, sentence in enumerate(sentences)]
 
-    question_words = {word.lower() for word in re.findall(r"[a-zA-Z]+", question) if len(word) > 2}
+    retriever = _build_th_retriever(transcript_id or "default", segments)
+    ranked = retriever.retrieve(question, top_k=5)
+    if ranked:
+        answer = " ".join(chunk["text"] for chunk in ranked[:3])
+    else:
+        answer = text[:1000]
+        ranked = [{"text": answer, "start_time": 0.0, "end_time": 0.0,
+                   "speaker_id": "Unknown", "speaker_role": "Unknown"}]
 
-    def score(sentence: str) -> int:
-        words = {word.lower() for word in re.findall(r"[a-zA-Z]+", sentence)}
-        return len(question_words.intersection(words))
-
-    ranked = sorted(sentences, key=score, reverse=True)
-    answer = ranked[0] if ranked and score(ranked[0]) > 0 else sentences[0]
     return {
         "status": "success",
         "question": question,
         "answer": answer,
-        "sources": [answer[:240]],
-        "method": "extractive-transcript-match",
+        "sources": ranked,
+        "method": "TH-LectureRAG hybrid retrieval",
     }
 
 @app.post("/api/actions")
@@ -726,22 +761,11 @@ async def generate_flashcards(
         import re
         sentences = re.split(r'[.!?]+', transcript)
         sentences = [s.strip() for s in sentences if len(s.strip()) > 20]
-        
-        flashcards = []
-        for i, sentence in enumerate(sentences[:num_cards]):
-            if ' is ' in sentence:
-                parts = sentence.split(' is ', 1)
-                question = f"What is {parts[0][:50]}...?"
-            else:
-                question = f"What is the meaning of: {sentence[:50]}...?"
-            
-            flashcards.append({
-                'id': i + 1,
-                'question': question,
-                'answer': sentence,
-                'source': f'Segment {i+1}'
-            })
-        
+        contexts = [{"text": sentence, "start_time": i * 10.0, "end_time": (i + 1) * 10.0,
+                     "speaker_id": "Unknown"} for i, sentence in enumerate(sentences)]
+        cards = _rag_asset_generator.generate_flashcards(contexts, num_cards=num_cards)
+        flashcards = [card.model_dump() for card in cards]
+
         return {
             "status": "success",
             "flashcards": flashcards,
@@ -769,22 +793,10 @@ async def generate_mcq(
         import re
         sentences = re.split(r'[.!?]+', transcript)
         sentences = [s.strip() for s in sentences if len(s.strip()) > 30]
-        
-        mcqs = []
-        for i, sentence in enumerate(sentences[:num_questions]):
-            mcqs.append({
-                'id': i + 1,
-                'question': f"What is the main idea of: {sentence[:80]}...?",
-                'options': [
-                    sentence[:100] + "...",
-                    "This is a distractor option",
-                    "Another distractor option",
-                    "One more distractor option"
-                ],
-                'correct_answer': 0,
-                'explanation': f"Based on the lecture: {sentence[:100]}..."
-            })
-        
+        contexts = [{"text": sentence, "start_time": i * 10.0, "end_time": (i + 1) * 10.0,
+                     "speaker_id": "Unknown"} for i, sentence in enumerate(sentences)]
+        mcqs = [mcq.model_dump() for mcq in _rag_asset_generator.generate_mcqs(contexts, num_questions=num_questions)]
+
         return {
             "status": "success",
             "mcqs": mcqs,
@@ -915,6 +927,13 @@ if frontend_path.exists():
     @app.get("/ui")
     async def serve_frontend():
         return FileResponse(str(frontend_path / "index.html"))
+
+# Include the new TH-LectureRAG route modules
+from .api.chat import router as rag_chat_router
+from .api.questions import router as rag_questions_router
+
+app.include_router(rag_chat_router)
+app.include_router(rag_questions_router)
 
 # ==================== RUN ====================
 
