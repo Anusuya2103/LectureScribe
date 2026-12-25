@@ -14,19 +14,31 @@ class MyApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    const navy = Color(0xFF172033);
+    const teal = Color(0xFF167D8D);
+
     return ChangeNotifierProvider(
-      create: (context) => AppProvider(),
+      create: (_) => AppProvider(),
       child: MaterialApp(
-        title: 'Classroom Minutes',
+        title: 'LectureScribe',
         theme: ThemeData(
-          primarySwatch: Colors.purple,
           useMaterial3: true,
-          textTheme: GoogleFonts.poppinsTextTheme(
-            Theme.of(context).textTheme,
+          colorScheme: ColorScheme.fromSeed(
+            seedColor: teal,
+            primary: navy,
+            secondary: teal,
           ),
+          scaffoldBackgroundColor: const Color(0xFFF5F7FA),
+          textTheme: GoogleFonts.manropeTextTheme(),
           appBarTheme: const AppBarTheme(
+            backgroundColor: navy,
+            foregroundColor: Colors.white,
             elevation: 0,
-            centerTitle: true,
+            centerTitle: false,
+          ),
+          cardTheme: const CardThemeData(
+            elevation: 1,
+            margin: EdgeInsets.zero,
           ),
         ),
         home: const HomeScreen(),

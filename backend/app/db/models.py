@@ -2,7 +2,7 @@
 Database models for the application.
 """
 from datetime import datetime
-from sqlalchemy import Column, Integer, String, Float, DateTime, Text, JSON, Boolean
+from sqlalchemy import Column, Integer, String, Float, DateTime, Text, JSON, Boolean, ForeignKey
 from sqlalchemy.sql import func
 from .connection import Base
 
@@ -39,7 +39,7 @@ class SpeakerSegment(Base):
     __tablename__ = "speaker_segments"
     
     id = Column(Integer, primary_key=True, index=True)
-    lecture_id = Column(Integer, index=True)
+    lecture_id = Column(Integer, ForeignKey("lectures.id"), index=True)
     speaker = Column(String(50))
     text = Column(Text)
     start_time = Column(Float)
@@ -51,7 +51,7 @@ class Question(Base):
     __tablename__ = "questions"
     
     id = Column(Integer, primary_key=True, index=True)
-    lecture_id = Column(Integer, index=True)
+    lecture_id = Column(Integer, ForeignKey("lectures.id"), index=True)
     question = Column(Text)
     answer = Column(Text)
     type = Column(String(50))
@@ -64,7 +64,7 @@ class ProcessingJob(Base):
     
     id = Column(Integer, primary_key=True, index=True)
     job_id = Column(String(50), unique=True, index=True)
-    lecture_id = Column(Integer, index=True)
+    lecture_id = Column(Integer, ForeignKey("lectures.id"), index=True)
     task_type = Column(String(50))
     status = Column(String(50), default="pending")
     progress = Column(Integer, default=0)

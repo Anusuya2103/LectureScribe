@@ -5,26 +5,17 @@ import os
 from pathlib import Path
 from dotenv import load_dotenv
 
-# Load .env file from backend directory
-env_path = Path(__file__).parent.parent / ".env"
-load_dotenv(env_path)
-
-# Print token status for debugging
-token = os.getenv("HUGGINGFACE_TOKEN")
-if token:
-    print(f"✅ Hugging Face token loaded successfully (starts with: {token[:8]}...)")
-else:
-    print("⚠️ No Hugging Face token found in .env file")
-    print(f"Looking for .env at: {env_path}")
+# Load backend-local environment configuration
+load_dotenv(Path(__file__).parent.parent / ".env")
 
 from fastapi import FastAPI, File, UploadFile, HTTPException, BackgroundTasks, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, JSONResponse
 import shutil
+import re
 from datetime import datetime
 from typing import Optional, List
-import json
 
 from .config import config
 from .schemas import (
@@ -43,33 +34,19 @@ from .db.repository import LectureRepository, JobRepository
 # Initialize database
 init_db()
 
-# Create FastAPI app
 app = FastAPI(
-    title="Classroom Minutes Generator",
-    description="AI-powered classroom documentation system using HuggingFace models",
-    version="1.0.0"
+    title="LectureScribe API",
+    description="AI-assisted classroom transcript and minutes generation",
+    version="1.1.0",
 )
 
-# CORS setup
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:8000",
-        "http://localhost:8001",
-        "http://localhost:8080",
-        "http://127.0.0.1:8000",
-        "http://127.0.0.1:8001",
-        "http://127.0.0.1:8080",
-        "http://localhost:52000",
-        "http://127.0.0.1:52000",
-        "http://localhost:53000",
-        "http://127.0.0.1:53000",
-        "*"
-    ],
+    allow_origins=config.cors_origins,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-    expose_headers=["*"],
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization"],
+    expose_headers=["Content-Disposition"],
     max_age=3600,
 )
 
@@ -133,7 +110,7 @@ async def root():
     """Root endpoint with all available endpoints."""
     return {
         "message": "Classroom Minutes Generator API",
-        "version": "1.0.0",
+        "version": "1.1.0",
         "endpoints": {
             "/docs": "API documentation",
             "/health": "Health check",
@@ -164,53 +141,59 @@ async def root():
 @app.post("/api/upload", response_model=UploadResponse)
 async def upload_file(file: UploadFile = File(...)):
     """Upload an audio file for processing."""
+    if not file.filename:
+        raise HTTPException(status_code=400, detail="Filename is required")
+
+    extension = Path(file.filename).suffix.lower()
+    if extension not in config.allowed_audio_extensions:
+        raise HTTPException(status_code=400, detail="Unsupported audio file extension")
     if file.content_type and file.content_type not in config.allowed_mime_types:
-        raise HTTPException(
-            status_code=400,
-            detail=f"File type {file.content_type} not supported. Supported types: {config.allowed_mime_types}"
-        )
-    
+        raise HTTPException(status_code=400, detail="Unsupported audio MIME type")
+
     file_id = generate_file_id(file.filename)
     safe_name = safe_filename(file.filename)
-    filename = f"{file_id}_{safe_name}"
-    
-    file_path = upload_dir / filename
+    file_path = upload_dir / f"{file_id}_{safe_name}"
     file_size = 0
-    
+
     try:
-        contents = await file.read()
-        file_size = len(contents)
-        
         with open(file_path, "wb") as buffer:
-            buffer.write(contents)
-        
+            while True:
+                chunk = await file.read(1024 * 1024)
+                if not chunk:
+                    break
+                file_size += len(chunk)
+                if file_size > config.max_file_size:
+                    raise HTTPException(status_code=413, detail="Audio file exceeds the 500 MB limit")
+                buffer.write(chunk)
+
+        db = next(get_db())
         try:
-            db = next(get_db())
-            repo = LectureRepository(db)
-            lecture = repo.create(
+            LectureRepository(db).create(
                 file_id=file_id,
                 filename=file.filename,
                 file_path=str(file_path),
                 file_size=file_size,
-                content_type=file.content_type or "audio/mpeg"
+                content_type=file.content_type or "audio/mpeg",
             )
-        except Exception as db_error:
-            print(f"Database error: {db_error}")
-        
+        finally:
+            db.close()
+
         return UploadResponse(
             message="File uploaded successfully",
             file_id=file_id,
             filename=file.filename,
             path=str(file_path),
             size=file_size,
-            content_type=file.content_type or "audio/mpeg"
+            content_type=file.content_type or "audio/mpeg",
         )
-        
-    except Exception as e:
+    except HTTPException:
         if file_path.exists():
-            os.remove(file_path)
-        print(f"Upload error: {e}")
-        raise HTTPException(status_code=500, detail=f"Upload failed: {str(e)}")
+            file_path.unlink()
+        raise
+    except Exception as exc:
+        if file_path.exists():
+            file_path.unlink()
+        raise HTTPException(status_code=500, detail="Upload failed") from exc
 
 # ==================== CORE PROCESSING ====================
 
@@ -607,20 +590,43 @@ async def export_bilingual(request: TranscriptionRequest):
 async def chat_with_transcript(
     transcript_id: str,
     question: str,
-    file_path: Optional[str] = None
+    file_path: Optional[str] = None,
 ):
-    """
-    Chat with transcript using RAG (Retrieval Augmented Generation).
-    """
-    try:
-        return {
-            "status": "success",
-            "question": question,
-            "answer": "This is a placeholder response. RAG chat feature will be implemented with ChromaDB.",
-            "sources": ["transcript_segment_1", "transcript_segment_2"]
-        }
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Chat failed: {str(e)}")
+    """Answer a question from the most relevant transcript sentences."""
+    if not question.strip():
+        raise HTTPException(status_code=422, detail="Question cannot be empty")
+
+    text = ""
+    if file_path:
+        candidate = Path(file_path)
+        if candidate.is_file():
+            audio_suffix = candidate.suffix.lower()
+            if audio_suffix in config.allowed_audio_extensions:
+                cached = get_cached_result(str(candidate), "auto")
+                text = cached.get("transcript", "") if cached else ""
+
+    if not text:
+        raise HTTPException(status_code=404, detail="Transcript not available; process the lecture first")
+
+    sentences = [part.strip() for part in re.split(r"(?<=[.!?])\s+", text) if len(part.strip()) > 20]
+    if not sentences:
+        sentences = [text.strip()]
+
+    question_words = {word.lower() for word in re.findall(r"[a-zA-Z]+", question) if len(word) > 2}
+
+    def score(sentence: str) -> int:
+        words = {word.lower() for word in re.findall(r"[a-zA-Z]+", sentence)}
+        return len(question_words.intersection(words))
+
+    ranked = sorted(sentences, key=score, reverse=True)
+    answer = ranked[0] if ranked and score(ranked[0]) > 0 else sentences[0]
+    return {
+        "status": "success",
+        "question": question,
+        "answer": answer,
+        "sources": [answer[:240]],
+        "method": "extractive-transcript-match",
+    }
 
 @app.post("/api/actions")
 async def extract_actions(request: TranscriptionRequest):
@@ -889,9 +895,14 @@ async def get_status(job_id: str):
 
 @app.get("/exports/{filename}")
 async def download_export(filename: str):
-    """Download exported file."""
-    file_path = Path("exports") / filename
-    if not file_path.exists():
+    """Download an exported file by a sanitized filename."""
+    if filename != safe_filename(filename) or Path(filename).name != filename:
+        raise HTTPException(status_code=400, detail="Invalid export filename")
+    export_dir = Path("exports").resolve()
+    file_path = (export_dir / filename).resolve()
+    if export_dir not in file_path.parents:
+        raise HTTPException(status_code=400, detail="Invalid export filename")
+    if not file_path.is_file():
         raise HTTPException(status_code=404, detail="File not found")
     return FileResponse(path=str(file_path), filename=filename)
 

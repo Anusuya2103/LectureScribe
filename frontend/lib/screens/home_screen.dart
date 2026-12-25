@@ -33,8 +33,8 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text(AppConstants.appName),
-        backgroundColor: Colors.purple,
+        title: const Text(AppConstants.appName),
+        backgroundColor: const Color(0xFF172033),
         foregroundColor: Colors.white,
         elevation: 2,
         actions: [
@@ -232,7 +232,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
           const Row(
             children: [
               Icon(Icons.timer, color: Colors.blue),
-              const SizedBox(width: 8),
+              SizedBox(width: 8),
               Text(
                 '📝 Transcript',
                 style: TextStyle(
@@ -586,7 +586,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
           const Row(
             children: [
               Icon(Icons.upload_file, color: Colors.blue),
-              const SizedBox(width: 8),
+              SizedBox(width: 8),
               Text(
                 '📤 Export Options',
                 style: TextStyle(

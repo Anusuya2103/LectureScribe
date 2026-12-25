@@ -1,233 +1,138 @@
-# 📚 Classroom Minutes Generator
+# LectureScribe
 
-An AI-powered system that automatically generates structured minutes of class, summaries, and study notes from classroom audio. Built with HuggingFace models for multilingual (English-Tamil) support.
+LectureScribe is a cross-platform audio processing application that converts classroom lectures into transcripts and structured study outputs. The repository combines a Flutter frontend with a Python FastAPI backend, SQLite persistence, Whisper transcription, optional speaker diarization, text summarization, question generation, analytics, and document export.
 
-## ✨ Features
+## Problem statement
 
-### Core Processing
-- 🎙️ **Automatic Transcription** - Convert lecture audio to text using OpenAI Whisper (base/large models)
-- 🗣️ **Speaker Diarization** - Identify who spoke using pyannote (with fallback)
-- 📝 **Structured Minutes** - Generate organized meeting minutes
-- 🌐 **Multilingual Support** - English, Tamil, and auto-detection
+Recording a lecture does not automatically produce searchable notes. LectureScribe is intended to reduce the manual work of transcription and first-pass documentation, while retaining direct links to the uploaded lecture file.
 
-### AI & Advanced Features
-- ❓ **Question Generation** - Create practice questions from lecture content
-- 📋 **Action Item Extraction** - Automatically extract action items and tasks
-- 📑 **Topic Segmentation** - Split transcripts into topics by time
-- 🃏 **Flashcard Generation** - Create study flashcards from content
-- 📝 **Multiple Choice Questions (MCQ)** - Generate MCQs with distractors
-- 📊 **Lecture Analytics** - Word count, readability, keywords, sentiment
-- 💬 **RAG Chat** - Chat with transcript content (placeholder)
+## Key implemented features
 
-### Export Options
-- 📄 **PDF Export** - With or without timestamps
-- 📝 **DOCX Export** - Microsoft Word format
-- 🌐 **Translation Export** - Translate to other languages (DOCX + TXT)
-- 📊 **Summary Export** - Export structured summary as DOCX
+- Audio upload with extension, MIME type, and 500 MB size validation
+- English, Tamil, and automatic-language transcription through Whisper
+- Full and transcription-only processing workflows
+- PDF and DOCX export with timestamp options
+- Summary export and bilingual export routes
+- Action extraction, topic segmentation, flashcards, MCQs, and analytics
+- SQLite metadata persistence and processing status records
+- Extractive transcript chat grounded in processed lecture text
+- Responsive Flutter UI with provider-based state management
 
-### Frontend (Flutter)
-- 📱 **Mobile & Web** - Cross-platform Flutter app
-- 🎯 **File Picker** - Upload MP3, WAV, M4A, FLAC, etc.
-- 🌍 **Language Selection** - Auto / English / Tamil
-- ⚡ **Full Pipeline** - One-click full processing or transcription-only
-- 📊 **Results Dashboard** - View transcript, summary, questions, and all advanced feature outputs
-- 📤 **Export Buttons** - Download PDF, DOCX, translations directly from UI
-- 🔌 **Health Check** - Monitor API status
+## Architecture
 
-## 🧑‍💻 Tech Stack
-
-- **Backend**: Python, FastAPI, SQLite
-- **AI/ML**: PyTorch, Transformers, Whisper, pyannote.audio, BART, T5
-- **Frontend**: Flutter (Dart), Provider state management
-- **Export**: python-docx, fpdf2, reportlab, google-translate
-
-## 🚀 Quick Start
-
-### Prerequisites
-
-- Python 3.8+
-- pip
-- Flutter 3.x (for frontend development)
-- (Optional) GPU for faster processing
-
-### Installation
-
-1. **Clone the repository**
-```bash
-git clone https://github.com/yourusername/classroom-minutes.git
-cd classroom-minutes
+```mermaid
+flowchart LR
+    U[Flutter client] -->|HTTP multipart/JSON| A[FastAPI API]
+    A -->|audio metadata| D[(SQLite)]
+    A -->|transcription| W[Whisper]
+    A -->|summarization/questions| H[Transformers]
+    A -->|speaker separation| P[pyannote]
+    A -->|PDF/DOCX| E[Export service]
+    E --> F[/exports/]
 ```
 
-2. **Install backend dependencies**
+## Technology
+
+| Technology | Role |
+|---|---|
+| FastAPI | Typed HTTP API and OpenAPI documentation |
+| SQLite/SQLAlchemy | Lecture metadata and processing records |
+| OpenAI Whisper | Local audio transcription |
+| Transformers/PyTorch | Summarization and question generation |
+| pyannote.audio | Optional speaker diarization |
+| python-docx/FPDF/reportlab | Document exports |
+| Flutter/Provider | Cross-platform web and native client |
+
+## Application workflow
+
+1. Select an MP3, WAV, M4A, AAC, OGG, FLAC, or AIFF file.
+2. Upload the file through `/api/upload`.
+3. Choose English, Tamil, or automatic language detection.
+4. Run transcription or the full processing pipeline.
+5. Inspect transcript, summary, questions, and advanced results in Flutter.
+6. Export PDF, clean PDF, DOCX, summary, or translation output.
+
+## API examples
+
 ```bash
-cd backend
-pip install -r requirements.txt
+curl -X GET http://127.0.0.1:8000/health
+curl -X POST http://127.0.0.1:8000/api/upload \
+  -F "file=@lecture.wav"
 ```
 
-3. **Set up environment variables**
-```bash
-# Edit backend/.env with your settings
-# Required: HUGGINGFACE_TOKEN for pyannote diarization
-```
+Interactive documentation is available at `http://127.0.0.1:8000/docs`.
 
-4. **Run the backend server**
+Important endpoints include `/api/transcribe`, `/api/process`, `/api/summarize`, `/api/diarize`, `/api/questions`, `/api/actions`, `/api/topics`, `/api/flashcards`, `/api/mcq`, `/api/analytics`, `/api/chat`, and the `/api/export/*` routes.
+
+## Installation
+
+### Backend
+
 ```bash
 cd backend
-uvicorn app.main:app --reload --port 8000
+python -m venv .venv
+.venv/Scripts/activate
+python -m pip install -r requirements.txt
+cp .env.example .env
+uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-5. **Run the Flutter frontend**
+### Frontend
+
 ```bash
 cd frontend
 flutter pub get
-flutter run -d chrome  # Web
-# or
-flutter run            # Mobile/Desktop
+flutter run -d chrome
 ```
 
-## 📖 API Endpoints
+For a deployed API:
 
-### Core
-| Endpoint | Method | Description |
-|----------|--------|-------------|
-| `/api/upload` | POST | Upload audio file |
-| `/api/transcribe` | POST | Transcribe audio |
-| `/api/summarize` | POST | Generate summary |
-| `/api/process` | POST | Full processing pipeline |
-| `/api/diarize` | POST | Speaker diarization |
-| `/api/questions` | POST | Generate questions |
-
-### Advanced Features
-| Endpoint | Method | Description |
-|----------|--------|-------------|
-| `/api/chat` | POST | Chat with transcript (RAG) |
-| `/api/actions` | POST | Extract action items |
-| `/api/topics` | POST | Topic segmentation |
-| `/api/flashcards` | POST | Generate flashcards |
-| `/api/mcq` | POST | Generate multiple choice questions |
-| `/api/analytics` | GET | Lecture analytics |
-
-### Export
-| Endpoint | Method | Description |
-|----------|--------|-------------|
-| `/api/export/pdf` | POST | Export as PDF |
-| `/api/export/docx` | POST | Export as DOCX |
-| `/api/export/clean` | POST | Export without timestamps |
-| `/api/export/translated` | POST | Export with translation |
-| `/api/export/summary` | POST | Export summary |
-
-### Status
-| Endpoint | Method | Description |
-|----------|--------|-------------|
-| `/health` | GET | Health check |
-| `/api/status/{job_id}` | GET | Get processing status |
-
-## 📖 Usage
-
-### Web Interface
-
-1. Start the backend server (`uvicorn app.main:app --reload --port 8000`)
-2. Run the Flutter web app (`cd frontend && flutter run -d chrome`)
-3. Upload an audio file (MP3, WAV, M4A, FLAC)
-4. Select the language (Auto-detect, English, Tamil)
-5. Click **Full Process** or **Transcribe Only**
-6. Use **Advanced Features** to run diarization, generate questions, extract actions, etc.
-7. **Export** results as PDF, DOCX, or translated documents
-
-### Mobile Interface
-
-1. Start the backend server
-2. Run the Flutter app on Android/iOS/Desktop
-3. Same workflow as web interface
-
-## 🏗️ Project Structure
-
-```
-classroom-minutes/
-├── backend/
-│   ├── app/
-│   │   ├── config/           # Configuration (settings, constants)
-│   │   ├── db/               # SQLAlchemy models + repositories
-│   │   ├── routes/           # FastAPI route handlers
-│   │   ├── schemas/          # Pydantic request/response models
-│   │   ├── services/         # Business logic
-│   │   │   ├── pipeline.py          # Main orchestration pipeline
-│   │   │   ├── transcriber.py       # Whisper transcription
-│   │   │   ├── diarizer.py          # Speaker diarization
-│   │   │   ├── summarizer.py        # BART summarization
-│   │   │   ├── question_generator.py # T5 question generation
-│   │   │   ├── audio_processor.py   # Audio preprocessing
-│   │   │   └── ...
-│   │   └── main.py           # FastAPI app entry point
-│   ├── .env                  # Environment variables
-│   └── requirements.txt      # Python dependencies
-├── frontend/                 # Flutter web/mobile app
-│   ├── lib/
-│   │   ├── screens/          # Home, Results, Process screens
-│   │   ├── providers/        # App state management
-│   │   ├── services/         # API + Audio services
-│   │   ├── models/           # Dart data models
-│   │   └── widgets/          # Reusable UI components
-│   └── pubspec.yaml
-├── classroom_minutes_app/    # Alternative/reference Flutter app
-├── data/                     # Runtime data storage
-│   ├── raw/                  # Uploaded audio files
-│   ├── transcripts/          # Generated transcripts
-│   ├── summaries/            # Generated summaries
-│   └── temp/                 # Temporary processing files
-├── ERRORS_FIXED.md           # Known issues and fixes
-└── README.md
+```bash
+flutter run -d chrome --dart-define=API_BASE_URL=https://your-api.example
 ```
 
-## ⚙️ Configuration
+## Configuration
 
-Edit `backend/.env` or `backend/app/config/settings.py`:
+Copy `backend/.env.example` to `backend/.env`. At minimum configure `CORS_ORIGINS` and `DATABASE_URL`. `HUGGINGFACE_TOKEN` is optional and only needed for gated or protected diarization assets.
 
-- **HuggingFace**: `HUGGINGFACE_TOKEN` (required for diarization)
-- **Models**: `WHISPER_MODEL`, `SUMMARIZATION_MODEL`
-- **Server**: `PORT` (default 8000), `DEBUG`
-- **Storage**: `UPLOAD_DIR`, `TRANSCRIPT_DIR`, `SUMMARY_DIR`
-- **CORS**: Pre-configured for common Flutter dev ports
+## Database
 
-## 🤖 Models Used
+SQLAlchemy creates SQLite tables on startup. The default database is `backend/classroom_minutes.db`; set `DATABASE_URL` for another SQLite or SQLAlchemy-supported database. Existing lecture records are preserved because startup uses `create_all` rather than destructive migrations.
 
-| Component | Model | Purpose |
-|-----------|-------|---------|
-| Transcription | `openai/whisper-base` | English speech-to-text |
-| Tamil Transcription | `openai/whisper-large` | Tamil speech-to-text |
-| Summarization | `facebook/bart-large-cnn` | Text summarization |
-| Questions | `valhalla/t5-small-qg-hl` | Question generation |
-| Diarization | `pyannote/speaker-diarization` | Speaker identification |
-| Embeddings | `sentence-transformers/all-MiniLM-L6-v2` | Semantic search |
+## Tests
 
-## 🐛 Troubleshooting
+```bash
+cd backend
+.venv/Scripts/python -m pytest -q tests
+```
 
-### Model Loading Issues
-- Ensure you have enough RAM (8GB+ recommended)
-- For GPU acceleration, install CUDA-enabled PyTorch
-- First run downloads models (~1-3GB each)
+```bash
+cd frontend
+flutter test
+flutter analyze
+```
 
-### Tamil Transcription
-- Use `language: "ta"` for best Tamil results
-- Auto-detection works for filenames with Tamil characters
+## AI/ML methodology
 
-### Large Files
-- Maximum file size: 500MB
-- Longer lectures may take several minutes to process
+- Whisper performs speech-to-text transcription; model size is selectable through the pipeline.
+- The summarizer and question generator load Transformers models lazily to avoid model download at API startup.
+- Tamil processing can translate text to English for text processing and return Tamil-oriented output where implemented.
+- Advanced features include genuine heuristics and model-backed components, but chat is intentionally extractive rather than an external generative-RAG claim.
 
-### Flutter Frontend
-- Ensure backend is running on `http://127.0.0.1:8000`
-- Check API health using the health check button in the app
-- For mobile, update `apiBaseUrl` in `lib/utils/constants.dart` to your machine's IP
+No model accuracy or benchmark numbers are claimed without a real evaluated dataset.
 
-## 📝 License
+## Performance and limitations
 
-MIT License
-#   M i n u t e s - o f - C l a s s r o o m  
- #   M i n u t e s - o f - C l a s s r o o m  
- #   M i n u t e s - o f - C l a s s r o o m  
- #   M i n u t e s - o f - C l a s s r o o m  
- #   M i n u t e s - o f - C l a s s r o o m  
- #   M i n u t e s - o f - C l a s s r o o m  
- #   L e c t u r e S c r i b e  
- # LectureScribe
+- First transcription or model operation requires model download/load time and sufficient RAM/VRAM.
+- Large lectures are CPU/GPU dependent; processing time is not independently benchmarked in this repository.
+- Speaker diarization requires compatible pyannote assets and, where gated, a valid Hugging Face token.
+- The extractive chat is accurate only for text explicitly present in the transcript.
+- An end-to-end long-audio model benchmark is not included in the current test suite.
+
+## Screenshots and demo
+
+The repository does not include fabricated screenshots or a pre-recorded demo. Add genuine captures to `docs/screenshots/` after running the application locally.
+
+## License and contributions
+
+No license file was present originally, so ownership and redistribution terms cannot be inferred. Add a LICENSE only after confirming the intended rights. Contributions should preserve existing features, add tests, and avoid committing credentials or model artifacts.

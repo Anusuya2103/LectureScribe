@@ -3,33 +3,37 @@ Pydantic schemas for request/response validation.
 """
 from typing import Optional, List, Dict, Any
 from datetime import datetime
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 # ---------- Request Schemas ----------
 
 class TranscriptionRequest(BaseModel):
-    file_path: str = Field(..., description="Path to audio file")
+    file_path: str = Field(..., min_length=1, max_length=1000, description="Path to uploaded audio file")
     language: str = Field("auto", description="Language code (en, ta, auto)")
     task: str = Field("transcribe", description="transcribe or translate")
     word_timestamps: bool = Field(True, description="Include word timestamps")
 
+    @field_validator("language")
+    @classmethod
+    def validate_language(cls, value: str) -> str:
+        if value not in {"auto", "en", "ta"}:
+            raise ValueError("language must be auto, en, or ta")
+        return value
+
 class SummarizationRequest(BaseModel):
-    transcript_path: str = Field(..., description="Path to transcript file")
-    max_length: int = Field(500, ge=100, le=1000, description="Max summary length")
-    min_length: int = Field(50, ge=20, le=200, description="Min summary length")
+    transcript_path: str = Field(..., min_length=1, max_length=1000)
+    max_length: int = Field(500, ge=100, le=1000)
+    min_length: int = Field(50, ge=20, le=200)
 
 class DiarizationRequest(BaseModel):
-    audio_path: str = Field(..., description="Path to audio file")
-    transcript_path: str = Field(..., description="Path to transcript file")
-    num_speakers: Optional[int] = Field(None, description="Number of speakers")
+    audio_path: str = Field(..., min_length=1, max_length=1000)
+    transcript_path: str = Field(..., min_length=1, max_length=1000)
+    num_speakers: Optional[int] = Field(None, ge=1, le=20)
 
 class QuestionGenerationRequest(BaseModel):
-    transcript_path: str = Field(..., description="Path to transcript file")
-    num_questions: int = Field(5, ge=1, le=20, description="Number of questions")
-    question_types: List[str] = Field(
-        ["short_answer", "mcq"],
-        description="Types of questions to generate"
-    )
+    transcript_path: str = Field(..., min_length=1, max_length=1000)
+    num_questions: int = Field(5, ge=1, le=20)
+    question_types: List[str] = Field(["short_answer", "mcq"])
 
 # ---------- Response Schemas ----------
 

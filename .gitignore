@@ -3,31 +3,30 @@ classroom_minutes_app/
 
 # Secrets / environment
 .env
+.env.*
+!.env.example
 backend/.env
-frontend/.env
-*.env
+backend/.env.*
+!backend/.env.example
 
 # Database
 *.db
+*.sqlite*
 backend/classroom_minutes.db
 
 # Python
-__pycache__/
-*.pyc
-*.pyo
-*.egg-info/
-venv/
 .venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
 
 # Uploaded/generated data (test artifacts, not source)
-backend/data/raw/
-backend/data/transcripts/
-backend/data/temp/
-backend/data/summaries/
+backend/data/
 backend/exports/
-data/raw/
-data/transcripts/
-data/summaries/
+data/
+exports/
 
 # Flutter / Dart (frontend/)
 frontend/.dart_tool/
@@ -64,3 +63,4 @@ frontend/linux/flutter/ephemeral/
 
 # OS
 .DS_Store
+Thumbs.db
